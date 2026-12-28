@@ -69,4 +69,5 @@ the code, tests and text.
 ## Licence
 
 Code: [MIT](LICENSE). Fonts: Caprasimo and Albert Sans, under the SIL Open Font License 1.1, with licence texts in
-`src/fonts/`.
+`src/fonts/`. The built page serves these, with React’s, at
+`/licences.txt`.

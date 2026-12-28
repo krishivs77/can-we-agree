@@ -402,9 +402,10 @@ for (const [width, height] of [
   [320, 568],
   [390, 844],
   [1180, 700],
+  // A 1280 by 800 window at 200% zoom.
+  [640, 400],
 ] as const) {
-  test(`accessible and uncut at ${width} by ${height}`, async ({ page, browserName }) => {
-    test.skip(browserName !== "chromium", "one engine is enough for these rules");
+  test(`accessible and uncut at ${width} by ${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: "reduce" });
     const check = async () => {
@@ -460,8 +461,7 @@ for (const [width, height] of [
   });
 }
 
-test("the running screen fits a small phone without scrolling", async ({ page, browserName }) => {
-  test.skip(browserName !== "chromium");
+test("the running screen fits a small phone without scrolling", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("/");
   await press(page, "9:00");

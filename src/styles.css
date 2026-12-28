@@ -203,7 +203,17 @@ button.main {
 select {
   width: 100%;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 30px 0 10px;
+  /* Safari ignores the height of its own menu style. The control stays native; only the arrow is drawn here. */
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ink) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--ink) 50%);
+  background-position:
+    right 16px center,
+    right 10px center;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
 }
 footer {
   display: flex;
