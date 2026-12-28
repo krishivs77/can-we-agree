@@ -12,7 +12,9 @@ export interface State {
   readonly phase: Phase;
   readonly visitor: Opinion | null;
   readonly guess: number | null;
-  readonly friendship: Link | null;
+  /** The two people picked for the friendship, one per street. */
+  readonly early: PersonId | null;
+  readonly late: PersonId | null;
   /** Position in the list of shown evenings, not the evening itself. */
   readonly step: number;
   readonly lastStep: number;
@@ -21,7 +23,8 @@ export interface State {
 export type Action =
   | { type: "CHOOSE_TIME"; visitor: Opinion }
   | { type: "CHANGE_TIME" }
-  | { type: "MAKE_FRIENDS"; early: PersonId; late: PersonId }
+  | { type: "PICK"; id: PersonId | null; street: "early" | "late" }
+  | { type: "MAKE_FRIENDS" }
   | { type: "CHANGE_FRIENDS" }
   | { type: "GUESS"; guess: number }
   /** `skip` goes straight to the result, for reduced motion. */
@@ -38,15 +41,28 @@ export const initialState: State = {
   phase: "setup",
   visitor: null,
   guess: null,
-  friendship: null,
+  early: null,
+  late: null,
   step: 0,
   lastStep: 0,
 };
 
+/** The friendship, once both people are picked. Early ids are always the smaller. */
+export function linkOf({ early, late }: Pick<State, "early" | "late">): Link | null {
+  return early !== null && late !== null ? [early, late] : null;
+}
+
 const NEEDS_GUESS: readonly Act[] = ["crowd", "friendship", "olive"];
 
 function enter(state: State, act: Act): State {
-  return { ...state, act, phase: act === "friendship" ? "choose" : "setup", guess: null, step: 0, lastStep: 0 };
+  return {
+    ...state,
+    act,
+    phase: act === "friendship" ? "choose" : "setup",
+    guess: null,
+    step: 0,
+    lastStep: 0,
+  };
 }
 
 /** Anything not listed for the current phase leaves the state unchanged. */
@@ -57,16 +73,17 @@ export function reducer(state: State, action: Action): State {
       return act === "opening" ? enter({ ...state, visitor: action.visitor }, "crowd") : state;
     case "CHANGE_TIME":
       return act === "crowd" && phase === "setup" ? initialState : state;
+    case "PICK":
+      return phase === "choose" ? { ...state, [action.street]: action.id } : state;
     case "MAKE_FRIENDS":
-      return phase === "choose"
-        ? { ...state, phase: "setup", friendship: [action.early, action.late] }
-        : state;
+      return phase === "choose" && linkOf(state) ? { ...state, phase: "setup" } : state;
     case "CHANGE_FRIENDS":
       return act === "friendship" && phase === "setup" ? { ...state, phase: "choose", guess: null } : state;
     case "GUESS":
       return phase === "setup" && NEEDS_GUESS.includes(act) ? { ...state, guess: action.guess } : state;
     case "START": {
-      const ready = act !== "opening" && act !== "closing" && (state.guess !== null || !NEEDS_GUESS.includes(act));
+      const ready =
+        act !== "opening" && act !== "closing" && (state.guess !== null || !NEEDS_GUESS.includes(act));
       if (phase !== "setup" || !ready) return state;
       const done = action.skip || action.lastStep === 0;
       return {

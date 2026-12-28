@@ -12,7 +12,7 @@ const clock = (x: number) => {
   return `${5 + Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 };
 const world = (start: Frame, links: Link[], immovable: number[] = []): World => ({ start, links, immovable });
-const after = (w: World, steps: number) => {
+const settleFor = (w: World, steps: number) => {
   const lists = neighbours(w.start.length, w.links);
   let now = w.start;
   for (let i = 0; i < steps; i++) now = step(now, lists, new Set(w.immovable));
@@ -25,7 +25,7 @@ const near = (frame: Frame, expected: number[]) =>
 
 describe("small cases worked out by hand", () => {
   it("two friends meet in the middle after one evening", () => {
-    near(after(world([0, 1], [[0, 1]]), 1), [0.5, 0.5]);
+    near(settleFor(world([0, 1], [[0, 1]]), 1), [0.5, 0.5]);
   });
 
   it("the middle of three counts double", () => {
@@ -36,8 +36,8 @@ describe("small cases worked out by hand", () => {
         [1, 2],
       ],
     );
-    near(after(row, 1), [0, 0.25, 0.5]);
-    near(after(row, 200), [0.25, 0.25, 0.25]);
+    near(settleFor(row, 1), [0, 0.25, 0.5]);
+    near(settleFor(row, 200), [0.25, 0.25, 0.25]);
     expect(simulate(row).limits).toEqual([0.25, 0.25, 0.25]);
   });
 
@@ -49,7 +49,7 @@ describe("small cases worked out by hand", () => {
         [2, 3],
       ],
     );
-    near(after(pairs, 50), [0.1, 0.1, 0.8, 0.8]);
+    near(settleFor(pairs, 50), [0.1, 0.1, 0.8, 0.8]);
     expect(simulate(pairs).outcome).toBe("separate");
   });
 
@@ -62,7 +62,7 @@ describe("small cases worked out by hand", () => {
       ],
       [0],
     );
-    near(after(row, 400), [0.9, 0.9, 0.9]);
+    near(settleFor(row, 400), [0.9, 0.9, 0.9]);
     expect(simulate(row)).toMatchObject({ outcome: "agreed", limits: [0.9, 0.9, 0.9] });
   });
 
@@ -76,7 +76,7 @@ describe("small cases worked out by hand", () => {
       ],
       [0, 3],
     );
-    near(after(row, 400), [0, 1 / 3, 2 / 3, 1]);
+    near(settleFor(row, 400), [0, 1 / 3, 2 / 3, 1]);
     expect(simulate(row).outcome).toBe("never");
   });
 
@@ -90,7 +90,7 @@ describe("small cases worked out by hand", () => {
       ],
       [1, 3],
     );
-    near(after(row, 400), [0, 0, 0.5, 1]);
+    near(settleFor(row, 400), [0, 0, 0.5, 1]);
   });
 
   it("people who already agree stop at once and do not move", () => {
@@ -108,7 +108,7 @@ describe("small cases worked out by hand", () => {
   });
 
   it("a person with no friends keeps their time", () => {
-    expect(after(world([0.3], []), 5)).toEqual([0.3]);
+    expect(settleFor(world([0.3], []), 5)).toEqual([0.3]);
   });
 });
 
@@ -252,7 +252,7 @@ describe("properties of every run", () => {
     const w = joinedWorld(town, NINE, [[10, 25]]);
     const friends = neighbours(40, w.links).map((list) => list.length);
     const total = (f: Frame) => f.reduce((sum, x, i) => sum + x * (friends[i] as number), 0);
-    expect(total(after(w, 300))).toBeCloseTo(total(w.start), 10);
+    expect(total(settleFor(w, 300))).toBeCloseTo(total(w.start), 10);
   });
 
   it("does not depend on how people are numbered", () => {

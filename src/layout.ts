@@ -41,15 +41,18 @@ export function geometryFor(width: number, height: number, dense = false): Geome
   const scale = wide ? 1.5 : width >= 360 ? 1.1 : 1;
   const [left, right, road] = wide ? [84, 18, 26] : [47, 6, 14];
   const pitch = (width - left - right - road) / PEOPLE;
+  const radius = Math.min(9.4, pitch * 0.84);
+  // Enough room above 5:00 for a whole table with people seated behind it.
+  const seatedHalf = 10 * scale + 2 * radius + 5;
   return {
     width,
     height,
     scale,
-    radius: Math.min(9.4, pitch * 0.84),
+    radius,
     pitch,
     left,
     road,
-    pad: dense ? height / 22 : wide ? 44 : 24,
+    pad: dense ? height / 22 : Math.max(wide ? 44 : 24, seatedHalf),
   };
 }
 
@@ -100,3 +103,37 @@ export function nearestSeated(
   return best;
 }
 
+/** Where a tag beside a scattered person hides the fewest others: below, above, right or left. */
+export function freeSpot(
+  g: Geometry,
+  id: PersonId,
+  times: readonly Opinion[],
+  streets: boolean,
+  halfWidth: number,
+): [dx: number, dy: number] {
+  const x = xOf(g, id, streets);
+  const y = yOf(g, times[id] as number);
+  const down = g.radius + 14 * g.scale;
+  const across = g.radius + halfWidth + 5;
+  let best: [number, number] = [0, down];
+  let fewest = Number.POSITIVE_INFINITY;
+  for (const [dx, dy] of [
+    [0, down],
+    [0, -down],
+    [across, 0],
+    [-across, 0],
+  ] as const) {
+    let hidden = 0;
+    for (let other = 0; other < times.length; other++) {
+      if (other === id) continue;
+      const nearX = Math.abs(xOf(g, other, streets) - x - dx) < halfWidth + g.radius;
+      const nearY = Math.abs(yOf(g, times[other] as number) - y - dy) < 10 * g.scale + g.radius;
+      if (nearX && nearY) hidden++;
+    }
+    const outside =
+      x + dx - halfWidth < g.left || x + dx + halfWidth > g.width || y + dy < 12 || y + dy > g.height - 12;
+    if (outside) hidden += 9;
+    if (hidden < fewest) [best, fewest] = [[dx, dy], hidden];
+  }
+  return best;
+}

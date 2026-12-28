@@ -45,6 +45,8 @@ export const GUESSES = {
 /** What agreement and the time on the table mean, shown with every result. */
 export const WITHIN_FIVE =
   "Everyone is now within five minutes. The table shows the exact time they keep closing in on.";
+export const WITHIN_FIVE_STREETS =
+  "Each street is now within five minutes. The tables show the exact times they keep closing in on.";
 
 export function personalLine(visitor: Opinion, limit: Opinion): string {
   if (nearly(visitor, limit)) return `You wanted ${clock(visitor)}, and you nearly got it: ${clock(limit)}.`;
@@ -72,9 +74,11 @@ export function personLabel(id: PersonId, you: PersonId): string {
 }
 
 export function friendsTitle([early, late]: Link, you: PersonId): string {
-  if (early === you) return `You and ${nameOf(late)} are friends.`;
-  if (late === you) return `You and ${nameOf(early)} are friends.`;
-  return `${nameOf(early)} and ${nameOf(late)} are friends.`;
+  // A name never breaks across two lines of a headline.
+  const name = (id: PersonId) => nameOf(id).replace(" ", "\u00a0");
+  if (early === you) return `You and ${name(late)} are friends.`;
+  if (late === you) return `You and ${name(early)} are friends.`;
+  return `${name(early)} and ${name(late)} are friends.`;
 }
 
 export function minutesApart(frame: readonly Opinion[]): number {

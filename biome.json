@@ -1,5 +1,22 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "files": { "includes": ["**", "!dist", "!playwright-report", "!test-results"] },
-  "formatter": { "indentStyle": "space", "lineWidth": 110 }
+  "files": {
+    "includes": ["**", "!dist", "!playwright-report", "!test-results"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 110
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.css"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDescendingSpecificity": "off"
+          }
+        }
+      }
+    }
+  ]
 }
