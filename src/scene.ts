@@ -1,6 +1,14 @@
+import { type StubbornRun, streetsAgree, stubbornnessFor } from "./engine/stubborn";
 import { PEOPLE, STREET, visitorSeat } from "./engine/town";
 import type { Frame, Link, Opinion, PersonId, Run } from "./engine/types";
 import { linkOf, type State } from "./flow";
+
+export interface Line {
+  readonly link: Link;
+  readonly kind: "choosing" | "made" | "arc";
+  /** Matches the numbered list. Absent when there is only ever one friendship. */
+  readonly number?: number;
+}
 
 export interface Table {
   readonly key: string;
@@ -11,7 +19,7 @@ export interface Table {
 /** Everything the picture needs to draw one moment. It knows nothing about words or guesses. */
 export interface Scene {
   /** Changes when the picture should fade to a new crowd. */
-  readonly crowd: "group" | "streets" | "olive";
+  readonly crowd: "group" | "streets" | "olive" | "stubborn";
   readonly streets: boolean;
   readonly road: boolean;
   readonly times: Frame;
@@ -21,11 +29,18 @@ export interface Scene {
   readonly ghosts: readonly Table[];
   /** Where each person started, if trails are drawn. */
   readonly trailsFrom: Frame | null;
-  readonly line: { readonly link: Link; readonly kind: "choosing" | "made" | "arc" } | null;
+  readonly lines: readonly Line[];
+  /** People in a friendship, or about to be. Drawn larger. */
   readonly picked: readonly PersonId[];
+  /** People chosen just now. Drawn with their names. */
+  readonly named: readonly PersonId[];
+  /** How stubborn each person is, where that is part of the story. */
+  readonly stubbornness: readonly number[] | null;
   readonly streetTags: "scattered" | "seated" | null;
   /** Tables, lines and tags are fading out because people are about to move. */
   readonly leaving: boolean;
+  /** A run has just ended. Lines wait for people to stop before they return. */
+  readonly ended: boolean;
   readonly you: PersonId | null;
   readonly olive: boolean;
 }
@@ -35,6 +50,8 @@ export interface Runs {
   readonly streets: Run;
   readonly friendship: Run | null;
   readonly olive: Run;
+  readonly challenge: Run | null;
+  readonly stubborn: StubbornRun;
 }
 
 const ALL = Array.from({ length: PEOPLE }, (_, id) => id);
@@ -66,10 +83,13 @@ export function sceneOf(state: State, runs: Runs, frame: Frame, reduced: boolean
     tables: [],
     ghosts: [],
     trailsFrom: null,
-    line: null,
+    lines: [],
     picked: [],
+    named: [],
+    stubbornness: null,
     streetTags: null,
     leaving: false,
+    ended: revealed,
     you: 0,
     olive: false,
   };
@@ -88,11 +108,19 @@ export function sceneOf(state: State, runs: Runs, frame: Frame, reduced: boolean
     };
   }
 
-  if (act === "friendship") {
-    const link = linkOf(state);
-    const joined = runs.friendship;
+  const named = [state.early, state.late].filter((id) => id !== null);
+  const draft = linkOf(state);
+  const choosing: Line[] = draft && phase === "choose" ? [{ link: draft, kind: "choosing" }] : [];
+
+  if (act === "friendship" || act === "challenge") {
+    const joined = act === "friendship" ? runs.friendship : runs.challenge;
+    const made = act === "challenge" ? state.links : state.friendship ? [state.friendship] : [];
     const together = revealed && joined?.outcome === "agreed";
     const apart = streetTables(runs.streets);
+    const lines = made.map((link, k): Line => {
+      const kind = together ? "arc" : "made";
+      return act === "challenge" ? { link, kind, number: k + 1 } : { link, kind };
+    });
     return {
       ...base,
       crowd: "streets",
@@ -102,9 +130,42 @@ export function sceneOf(state: State, runs: Runs, frame: Frame, reduced: boolean
       tables: together && joined ? townTable(joined) : revealed ? [] : apart,
       ghosts: revealed ? apart : [],
       trailsFrom: (moving || (revealed && !together)) && joined ? (joined.frames[0] as Frame) : null,
-      line: link && { link, kind: together ? "arc" : phase === "choose" ? "choosing" : "made" },
-      picked: [state.early, state.late].filter((id) => id !== null),
+      lines: [...lines, ...choosing],
+      picked: [...made.flat(), ...named],
+      named: phase === "choose" ? named : [],
       streetTags: revealed ? null : "seated",
+      leaving: moving,
+    };
+  }
+
+  if (act === "stubborn") {
+    const { limits, outcome, frames } = runs.stubborn;
+    const together = revealed && outcome === "agreed";
+    const apart = revealed && outcome === "settled" && streetsAgree(limits);
+    const middle = (part: Frame) => (Math.min(...part) + Math.max(...part)) / 2;
+    const tables: Table[] = together
+      ? [{ key: "town", ids: ALL, time: middle(limits) }]
+      : apart
+        ? [
+            { key: "early", ids: EARLY, time: middle(limits.slice(0, STREET)) },
+            { key: "late", ids: LATE, time: middle(limits.slice(STREET)) },
+          ]
+        : [];
+    const kind = together ? "arc" : "made";
+    return {
+      ...base,
+      crowd: "stubborn",
+      streets: true,
+      road: !together,
+      you: visitorSeat(visitor),
+      tables,
+      // Without a table, trails show how far each person came from their first choice.
+      trailsFrom: moving || (revealed && (reduced || tables.length === 0)) ? (frames[0] as Frame) : null,
+      lines: [...state.links.map((link, k): Line => ({ link, kind, number: k + 1 })), ...choosing],
+      picked: [...state.links.flat(), ...named],
+      named,
+      stubbornness: stubbornnessFor(state.stubborn / 100),
+      streetTags: moving || together ? null : apart ? "seated" : "scattered",
       leaving: moving,
     };
   }

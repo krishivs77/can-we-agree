@@ -42,6 +42,13 @@ export const GUESSES = {
   },
 } as const;
 
+export const CHALLENGE_GUESSES = {
+  question: "How many evenings will it take?",
+  options: ["Fewer than 100", "100 to 199", "200 or more"],
+} as const;
+
+export const KNOWS_NOTE = "“Knows 5” means 5 neighbours to talk to.";
+
 /** What agreement and the time on the table mean, shown with every result. */
 export const WITHIN_FIVE =
   "Everyone is now within five minutes. The table shows the exact time they keep closing in on.";
@@ -81,23 +88,38 @@ export function friendsTitle([early, late]: Link, you: PersonId): string {
   return `${name(early)} and ${name(late)} are friends.`;
 }
 
+/** Small shares keep a decimal, so that 0.4% is not shown as 0%. */
+export function percent(share: number): string {
+  const value = 100 * share;
+  return `${value < 10 ? Number(value.toFixed(1)) : Math.round(value)}%`;
+}
+
+export const bothNames = ([early, late]: Link, you: PersonId) =>
+  `${personLabel(early, you)} and ${personLabel(late, you)}`;
+
+/** Between the earliest and the latest person. */
+export const minutesBetween = (frame: readonly Opinion[]) =>
+  Math.round(300 * (Math.max(...frame) - Math.min(...frame)));
+
+/** Between the middles of the two streets. */
 export function minutesApart(frame: readonly Opinion[]): number {
   const mean = (part: readonly Opinion[]) => part.reduce((sum, x) => sum + x, 0) / part.length;
   return Math.round(300 * Math.abs(mean(frame.slice(STREET)) - mean(frame.slice(0, STREET))));
 }
 
 export function stillMovingLine(frame: readonly Opinion[]): string {
-  const minutes = Math.round(300 * (Math.max(...frame) - Math.min(...frame)));
-  return `They’re ${minutes} minutes apart, and we stopped counting there. This isn’t a split. They just haven’t finished.`;
+  return `They’re ${minutesBetween(frame)} minutes apart, and we stopped counting there. This isn’t a split. They just haven’t finished.`;
 }
 
 export const HOW_IT_WORKS = [
   "Each evening, everyone keeps half of their own time and takes half from the average of the people they listen to. The only exception is someone who never moves.",
-  "If everyone is connected, even by one friendship, and nobody is immovable, this rule always ends in agreement, though it can take a very long time. Slow is not the same as stuck. If two groups have no contact, they settle separately.",
+  "If everyone is connected, even by one friendship, and nobody is immovable or stubborn, this rule always ends in agreement, though it can take a very long time. Slow is not the same as stuck. If two groups have no contact, they settle separately.",
   "If exactly one person never moves, everyone linked to them, directly or through others, eventually comes to that person’s time. If two people never move and want different times, the town never agrees. Everyone else settles somewhere between them, usually at different times.",
   "When nobody is immovable, people with more connections count for more, so the final time usually isn’t a simple average.",
   "We call it agreed when the earliest and latest are within five minutes of each other. They keep getting closer after that without ever matching exactly. The time on the table is the one they are closing in on.",
   "An “evening” is one step of the arithmetic, not a real day. The counts come from one made-up town of 40 people. Another town would give different numbers.",
+  "In the last part, people can also be stubborn. Someone who is 40% stubborn takes 40% of each evening’s time from their first choice, and the other 60% from the usual rule. At 0% it is exactly the usual rule. At 100% they never move, like Olive.",
+  "With stubborn people, a town can be fully connected and still never agree. Everyone ends up at a fixed time of their own. We work those times out directly, and say people have settled only once everyone is within half a minute of theirs. After that, nobody drifts further away. This part is based on a model by Noah Friedkin and Eugene Johnsen (1990). Here, stubbornness varies from person to person.",
   "The model can’t tell you whether agreeing is a good thing, and it doesn’t show that connecting real communities reduces real disagreement.",
 ] as const;
 

@@ -83,6 +83,9 @@ h2 {
 .opening h1 {
   font-size: 1.6875rem;
 }
+h1.long {
+  font-size: 1.375rem;
+}
 .strong,
 legend,
 dt {
@@ -221,6 +224,108 @@ button.link {
   background: none;
   color: inherit;
   text-decoration: underline;
+}
+
+.notice {
+  min-height: 1.38em;
+  font-weight: 700;
+}
+h2.count {
+  margin-top: 16px;
+  font:
+    700 1.0625rem / 1.38 "Albert Sans",
+    system-ui,
+    sans-serif;
+}
+.links {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.links li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--hairline);
+}
+.links .names {
+  flex: 1;
+}
+.links .link {
+  color: var(--ink);
+}
+.disc {
+  flex: none;
+  width: 20px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+table {
+  width: 100%;
+  margin-bottom: 8px;
+  border-collapse: collapse;
+}
+tr {
+  border-bottom: 1px solid var(--hairline);
+}
+th {
+  padding: 6px 0;
+  font-weight: 500;
+  text-align: left;
+}
+td {
+  font:
+    400 1.375rem / 1.16 "Caprasimo",
+    Georgia,
+    serif;
+  text-align: right;
+}
+.found {
+  margin-top: 4px;
+}
+.found > p + p {
+  margin-top: 6px;
+}
+.slider > span {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 700;
+}
+.slider input {
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+.legend {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 8px;
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  list-style: none;
+}
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+details {
+  margin-top: 12px;
+}
+summary {
+  min-height: 44px;
+  padding: 11px 0;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 /* The picture */
@@ -380,6 +485,9 @@ dialog p {
   }
   .opening h1 {
     font-size: 2.45rem;
+  }
+  h1.long {
+    font-size: 1.65rem;
   }
   .below {
     grid-column: 1;

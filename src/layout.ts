@@ -85,19 +85,13 @@ export function tableSpan(g: Geometry, ids: readonly PersonId[], streets: boolea
   return [Math.min(...xs) - g.pitch / 2 - 3, Math.max(...xs) + g.pitch / 2 + 3];
 }
 
-/** The seated person nearest a tap, on whichever side of the road was tapped. */
-export function nearestSeated(
-  g: Geometry,
-  x: number,
-  y: number,
-  times: readonly [early: Opinion, late: Opinion],
-): PersonId {
-  const late = x > roadX(g);
-  const table = yOf(g, late ? times[1] : times[0]);
-  let best = late ? STREET : 0;
+/** The person nearest a tap, on whichever side of the road was tapped. */
+export function nearestPerson(g: Geometry, x: number, y: number, yAt: (id: PersonId) => number): PersonId {
+  const first = x > roadX(g) ? STREET : 0;
+  let best = first;
   let shortest = Number.POSITIVE_INFINITY;
-  for (let id = late ? STREET : 0; id < (late ? PEOPLE : STREET); id++) {
-    const distance = Math.hypot(xOf(g, id, true) - x, table + seatOffset(g, id, true) - y);
+  for (let id = first; id < first + STREET; id++) {
+    const distance = Math.hypot(xOf(g, id, true) - x, yAt(id) - y);
     if (distance < shortest) [best, shortest] = [id, distance];
   }
   return best;

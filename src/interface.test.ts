@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { clock, friendsTitle, homeLine, oliveLine, personalLine } from "./copy";
 import { evenings, simulate } from "./engine/simulate";
+import { simulateStubborn, stubbornWorld } from "./engine/stubborn";
 import { buildTown, crowdWorld, joinedWorld, oliveWorld, PEOPLE, STREET, streetsWorld } from "./engine/town";
 import { type Action, initialState, reducer, type State } from "./flow";
 import {
@@ -9,7 +10,7 @@ import {
   freeSpot,
   geometryFor,
   nameOf,
-  nearestSeated,
+  nearestPerson,
   seatOffset,
   streetInOrder,
   xOf,
@@ -130,8 +131,8 @@ describe("layout", () => {
   it("finds the seated person nearest a tap", () => {
     const g = geometryFor(320, 300);
     for (let id = 0; id < PEOPLE; id++) {
-      const y = yOf(g, id < STREET ? 0.24 : 0.77) + seatOffset(g, id, true);
-      expect(nearestSeated(g, xOf(g, id, true) + 1, y - 2, [0.24, 0.77])).toBe(id);
+      const seat = (person: number) => yOf(g, person < STREET ? 0.24 : 0.77) + seatOffset(g, person, true);
+      expect(nearestPerson(g, xOf(g, id, true) + 1, seat(id) - 2, seat)).toBe(id);
     }
   });
 
@@ -180,6 +181,8 @@ describe("words and pictures match the run", () => {
       crowd: simulate(crowdWorld(town, visitor)),
       streets: simulate(streetsWorld(town, visitor)),
       friendship: simulate(joinedWorld(town, visitor, [[10, 25]])),
+      challenge: null,
+      stubborn: simulateStubborn(stubbornWorld(town, visitor, [], 0.2)),
       olive: simulate(oliveWorld(town, visitor)),
     };
     const made = play(toChoosing, ...picks, { type: "MAKE_FRIENDS" }, guess);
@@ -188,7 +191,7 @@ describe("words and pictures match the run", () => {
     expect(moving.leaving).toBe(true);
     expect(moving.trailsFrom).not.toBeNull();
     const done = sceneOf(play(made, start(68, true)), runs, frame, false);
-    expect(done).toMatchObject({ leaving: false, road: false, line: { kind: "arc" } });
+    expect(done).toMatchObject({ leaving: false, road: false, lines: [{ kind: "arc" }] });
     expect(done.tables).toHaveLength(1);
     expect(done.ghosts.map(({ time }) => clock(time))).toEqual(["6:12", "8:52"]);
   });
@@ -198,6 +201,8 @@ describe("words and pictures match the run", () => {
       crowd: simulate(crowdWorld(town, 0.8)),
       streets: simulate(streetsWorld(town, 0.8)),
       friendship: null,
+      challenge: null,
+      stubborn: simulateStubborn(stubbornWorld(town, 0.8, [], 0.2)),
       olive: simulate(oliveWorld(town, 0.8)),
     };
     const done = play(crowd, guess, start(19, true));

@@ -1,11 +1,29 @@
 # Can we agree?
 
 Forty people want dinner at different times, and you are one of them. Pick your time, guess what will happen, and watch
-everyone talk.
+everyone talk. Then connect two streets, try to bring them together in fewer evenings, and see what happens when people
+are stubborn.
 
 **This is a simplified mathematical model, not a prediction about real people.** Each evening, everyone keeps half of
 their own time and takes half from the average of the people they listen to. One made-up town of 40 people is built from
 a fixed seed, so the same choices always give the same result.
+
+In the last part, each person also holds on to their first choice by a fixed share, `s`, set by a slider:
+
+```text
+next = s * first choice + (1 - s) * (half their own time + half the average of the people they listen to)
+```
+
+At 0% this is exactly the model above. The run ends in one of three ways:
+
+| Ending  | Meaning                                                                                         |
+| ------- | ----------------------------------------------------------------------------------------------- |
+| Agreed  | Everyone is within five minutes, and the times they are heading for are too                     |
+| Settled | Everyone is within half a minute of the time they are heading for, and those times do not agree |
+| Limit   | Neither, after 2,000 evenings                                                                   |
+
+The times people are heading for are solved directly, not guessed from how slowly they move. The model is based
+on Friedkin and Johnsen, "Social influence and opinions" (1990).
 
 ## Run it
 
@@ -32,6 +50,9 @@ Stop any running preview before `npm run e2e`, because Vite allows one per proje
 | Path                                             | Contents                                                   |
 | ------------------------------------------------ | ---------------------------------------------------------- |
 | `src/engine/`                                    | The model. No interface code, clock or unseeded randomness |
+| `src/engine/stubborn.ts`                         | The stubborn town, kept apart from the original model      |
+| `src/challenge.ts`                               | Rules and notes for the friendship challenge               |
+| `src/YourTurn.tsx`                               | Words and controls for the last two parts                  |
 | `src/flow.ts`                                    | Which screen comes next, as one pure reducer               |
 | `src/playback.ts`, `src/usePlayback.ts`          | Which evenings are shown, and the only timer               |
 | `src/scene.ts`, `src/layout.ts`, `src/Stage.tsx` | What the picture shows, where, and how it is drawn         |

@@ -1,5 +1,5 @@
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { clock } from "./copy";
+import { clock, percent } from "./copy";
 import { OLIVE, PEOPLE, STREET } from "./engine/town";
 import type { Opinion, PersonId } from "./engine/types";
 import {
@@ -8,14 +8,14 @@ import {
   type Geometry,
   geometryFor,
   nameOf,
-  nearestSeated,
+  nearestPerson,
   roadX,
   seatOffset,
   tableSpan,
   xOf,
   yOf,
 } from "./layout";
-import type { Scene, Table } from "./scene";
+import type { Line, Scene, Table } from "./scene";
 
 const BANDS = ["#F7C948", "#F0A06A", "#CF8A9C", "#6A5F9E", "#2B3270"];
 const INK = "#14183D";
@@ -23,6 +23,14 @@ const WHITE = "#FFFFFF";
 
 /** React sets these through the style object, which the security policy allows. */
 const at = (x: number, y: number): CSSProperties => ({ transform: `translate(${x}px, ${y}px)` });
+
+const isSeated = (scene: Scene) => !scene.leaving && scene.tables.length > 0;
+
+function heightOf(g: Geometry, scene: Scene, id: PersonId): number {
+  const table = isSeated(scene) ? scene.tables.find(({ ids }) => ids.includes(id)) : undefined;
+  if (!table) return yOf(g, scene.times[id] as Opinion);
+  return yOf(g, table.time) + seatOffset(g, id, scene.streets);
+}
 
 interface Props {
   scene: Scene;
@@ -63,12 +71,10 @@ export function Stage({ scene, dense, label, pace, wait, onPick, children }: Pro
       className={`stage${dense ? " dense" : ""}${onPick ? " pickable" : ""}`}
       style={style}
       onClick={(event) => {
-        const [early, late] = scene.tables;
-        if (!onPick || !early || !late) return;
+        if (!onPick) return;
         const edge = event.currentTarget.getBoundingClientRect();
-        onPick(
-          nearestSeated(g, event.clientX - edge.left, event.clientY - edge.top, [early.time, late.time]),
-        );
+        const [x, y] = [event.clientX - edge.left, event.clientY - edge.top];
+        onPick(nearestPerson(g, x, y, (id) => heightOf(g, scene, id)));
       }}
     >
       {/* Hidden on a phone's closing screen, and briefly unmeasured while a page opens. */}
@@ -109,14 +115,10 @@ function Evening({ g, hours }: { g: Geometry; hours: boolean }) {
 }
 
 function Town({ g, scene }: { g: Geometry; scene: Scene }) {
-  const { streets, times, tables, you } = scene;
-  const tableOf = (id: PersonId) => tables.find((table) => table.ids.includes(id));
-  const seated = !scene.leaving && tables.length > 0;
+  const { streets, tables, you } = scene;
+  const seated = isSeated(scene);
   const x = (id: PersonId) => xOf(g, id, streets);
-  const y = (id: PersonId) => {
-    const table = seated ? tableOf(id) : undefined;
-    return table ? yOf(g, table.time) + seatOffset(g, id, streets) : yOf(g, times[id] as Opinion);
-  };
+  const y = (id: PersonId) => heightOf(g, scene, id);
   // Drawn last, so that nobody covers them.
   const front = (id: PersonId) =>
     id === you ? 3 : scene.olive && id === OLIVE ? 2 : scene.picked.includes(id) ? 1 : 0;
@@ -143,9 +145,9 @@ function Town({ g, scene }: { g: Geometry; scene: Scene }) {
       {scene.ghosts.map((table) => (
         <GhostBoard key={table.key} g={g} table={table} />
       ))}
-      {scene.line && (
-        <g key={scene.line.kind} className={soft} data-part="friendship">
-          <Friendship g={g} scene={scene} line={scene.line} />
+      {scene.lines.length > 0 && (
+        <g key={scene.ended ? "after" : "before"} className={soft} data-part="friendship">
+          <Friendships g={g} scene={scene} y={y} />
         </g>
       )}
       {tables.map((table) => (
@@ -162,6 +164,7 @@ function Town({ g, scene }: { g: Geometry; scene: Scene }) {
               stroke={g.scale > 1.2 ? 2.4 : 1.8}
               square={streets && id >= STREET}
               kind={id === you ? "you" : scene.olive && id === OLIVE ? "olive" : "other"}
+              stubborn={scene.stubbornness?.[id] ?? 0}
             />
           </g>
         ))}
@@ -192,7 +195,14 @@ function Town({ g, scene }: { g: Geometry; scene: Scene }) {
   );
 }
 
-function Figure(props: { radius: number; stroke: number; square: boolean; kind: "you" | "olive" | "other" }) {
+function Figure(props: {
+  radius: number;
+  stroke: number;
+  square: boolean;
+  kind: "you" | "olive" | "other";
+  /** 0 to 1. Fills that share of the shape. */
+  stubborn: number;
+}) {
   const { stroke, square, kind } = props;
   if (kind === "olive") {
     const half = props.radius + 4.5;
@@ -218,10 +228,20 @@ function Figure(props: { radius: number; stroke: number; square: boolean; kind: 
     strokeWidth: stroke,
   };
   const half = radius * 0.9;
+  // The area, not the width, follows the number. A white ring always remains, so nobody looks like you.
+  const filled = kind === "other" ? Math.sqrt(props.stubborn) * (radius - stroke) : 0;
   return square ? (
-    <rect x={-half} y={-half} width={2 * half} height={2 * half} {...paint} />
+    <>
+      <rect x={-half} y={-half} width={2 * half} height={2 * half} {...paint} />
+      {filled > 0 && (
+        <rect x={-filled * 0.9} y={-filled * 0.9} width={filled * 1.8} height={filled * 1.8} fill={INK} />
+      )}
+    </>
   ) : (
-    <circle r={radius} {...paint} />
+    <>
+      <circle r={radius} {...paint} />
+      {filled > 0 && <circle r={filled} fill={INK} />}
+    </>
   );
 }
 
@@ -289,32 +309,61 @@ function GhostLabel({ g, table }: { g: Geometry; table: Table }) {
   );
 }
 
-function Friendship({ g, scene, line }: { g: Geometry; scene: Scene; line: NonNullable<Scene["line"]> }) {
-  const [a, b] = line.link;
-  const [first, second = first] = scene.tables;
-  if (!first || !second) return null;
+function Friendships({ g, scene, y }: { g: Geometry; scene: Scene; y: (id: PersonId) => number }) {
+  const [first, second] = scene.tables;
   const reach = 24 * g.scale;
-  const [xa, xb] = [xOf(g, a, true), xOf(g, b, true)];
-  const [ta, tb] = [yOf(g, first.time), yOf(g, second.time)];
-  const [ya, yb] = [ta + seatOffset(g, a, true), tb + seatOffset(g, b, true)];
-  let d: string;
-  if (line.kind === "arc") {
-    const top = ta - reach;
-    const peak = top - reach;
-    d = `M${xa} ${ya}V${top}C${xa} ${peak} ${xb} ${peak} ${xb} ${top}V${yb}`;
-  } else {
-    d = `M${xa} ${ya}V${ta + reach}L${xb} ${tb - reach}V${yb}`;
-  }
+  const ends = ({ link: [a, b] }: Line) => [xOf(g, a, true), xOf(g, b, true)] as const;
+  const width = (line: Line) => ends(line)[1] - ends(line)[0];
+  // The widest arc is the highest, so arcs cross as little as possible.
+  const byWidth = [...scene.lines].sort((a, b) => width(a) - width(b));
+
+  const drawn = scene.lines.map((line) => {
+    const [xa, xb] = ends(line);
+    const [ya, yb] = [y(line.link[0]), y(line.link[1])];
+    const place = (line.number ?? 1) - 1;
+    if (line.kind === "arc" && first) {
+      const top = yOf(g, first.time) - reach;
+      const rise = line.number ? (16 + 17 * byWidth.indexOf(line)) * g.scale : 0.75 * reach;
+      const control = top - (rise * 4) / 3;
+      const d = `M${xa} ${ya}V${top}C${xa} ${control} ${xb} ${control} ${xb} ${top}V${yb}`;
+      return { line, d, cx: (xa + xb) / 2, cy: top - rise };
+    }
+    if (first && second) {
+      // Each number has its own height, so numbers never cover each other.
+      const [from, to] = [yOf(g, first.time) + reach, yOf(g, second.time) - reach];
+      const share = (place + 0.5) / 5;
+      const d = `M${xa} ${ya}V${from}L${xb} ${to}V${yb}`;
+      return { line, d, cx: xa + (xb - xa) * share, cy: from + (to - from) * share };
+    }
+    const share = 0.3 + place * 0.1;
+    return { line, d: `M${xa} ${ya}L${xb} ${yb}`, cx: xa + (xb - xa) * share, cy: ya + (yb - ya) * share };
+  });
+
   return (
     <>
-      <path d={d} fill="none" stroke={WHITE} strokeWidth={6 * g.scale} />
-      <path
-        d={d}
-        fill="none"
-        stroke={INK}
-        strokeWidth={3 * g.scale}
-        strokeDasharray={line.kind === "choosing" ? "7 5" : undefined}
-      />
+      {drawn.map(({ line, d }) => (
+        <g key={line.link.join("-")}>
+          <path d={d} fill="none" stroke={WHITE} strokeWidth={6 * g.scale} />
+          <path
+            d={d}
+            fill="none"
+            stroke={INK}
+            strokeWidth={3 * g.scale}
+            strokeDasharray={line.kind === "choosing" ? "7 5" : undefined}
+          />
+        </g>
+      ))}
+      {drawn.map(
+        ({ line, cx, cy }) =>
+          line.number && (
+            <g key={line.link.join("-")} data-number={line.number}>
+              <circle cx={cx} cy={cy} r={7.6} fill={WHITE} stroke={INK} strokeWidth={1.8} />
+              <text x={cx} y={cy + 4.3} fontSize={12} fill={INK} textAnchor="middle">
+                {line.number}
+              </text>
+            </g>
+          ),
+      )}
     </>
   );
 }
@@ -336,10 +385,13 @@ function Tags(props: {
   const x = (id: PersonId) => xOf(g, id, streets);
   const beyond = g.radius + 15 * g.scale;
 
+  // Tags stay clear of the hour labels on the left.
+  const inside = (px: number, width: number) =>
+    Math.max(g.left - 4 + width / 2, Math.min(px, g.width - 3 - width / 2));
+
   const pill = (text: string, px: number, py: number, className: string, key = text) => {
     const width = textWidth(text, font) + 14;
-    // Tags stay clear of the hour labels on the left.
-    const cx = Math.max(g.left - 4 + width / 2, Math.min(px, g.width - 3 - width / 2));
+    const cx = inside(px, width);
     return (
       <g key={key} className={className} style={at(cx, py)} data-tag={text}>
         <rect
@@ -359,6 +411,24 @@ function Tags(props: {
     );
   };
 
+  const taken: [number, number, number][] = [];
+  /** A free spot beside somebody standing, moved up or down when another tag is already there. */
+  const reserve = (text: string, id: PersonId): [number, number] => {
+    const width = textWidth(text, font) + 14;
+    const [dx, dy] = freeSpot(g, id, times, streets, width / 2);
+    const px = inside(x(id) + dx, width);
+    const gap = height + 3;
+    const free = [0, gap, -gap, 2 * gap, -2 * gap]
+      .map((shift) => y(id) + dy + shift)
+      .filter((py) => py > gap / 2 && py < g.height - gap / 2)
+      .find((py) =>
+        taken.every(([tx, ty, tw]) => Math.abs(tx - px) > (tw + width) / 2 || Math.abs(ty - py) >= gap),
+      );
+    const py = free ?? y(id) + dy;
+    taken.push([px, py, width]);
+    return [px, py];
+  };
+
   /** Beside a seated person, on the outside of the table. Beside a moving one, away from the trail. */
   const besidePerson = (text: string, id: PersonId) => {
     if (seated) return pill(text, x(id), y(id) + Math.sign(seatOffset(g, id, streets)) * beyond, "moves");
@@ -367,24 +437,33 @@ function Tags(props: {
       const side = (times[id] as Opinion) > from ? 1 : -1;
       return pill(text, x(id), Math.max(12, y(id) + side * beyond), "moves");
     }
-    const [dx, dy] = freeSpot(g, id, times, streets, textWidth(text, font) / 2 + 7);
-    return pill(text, x(id) + dx, y(id) + dy, "moves");
+    const [px, py] = reserve(text, id);
+    return pill(text, px, py, "moves");
   };
 
   const [early, late] = scene.tables;
   const edge = height / 2 + 4;
   const middleOf = (first: number) => g.left + g.pitch * (first + 10) + (first > 0 ? g.road : 0);
-  const pickedTag = (id: PersonId) => {
-    // You already have a tag, and once a friendship is made the headline names both people.
-    if (id === you || (scene.line && scene.line.kind !== "choosing")) return null;
-    const table = id < STREET ? early : late;
-    if (!table) return null;
+  const nameTag = (id: PersonId) => {
+    // You already have a tag.
+    if (id === you) return null;
+    const share = scene.stubbornness?.[id];
+    const text = share === undefined ? nameOf(id) : `${nameOf(id)}, ${percent(share)}`;
+    const key = `named-${id}`;
+    const table = !seated ? undefined : id < STREET ? early : (late ?? early);
+    if (!table) {
+      const [px, py] = reserve(text, id);
+      return pill(text, px, py, soft, key);
+    }
     // On your own street your tag is above the table, so a neighbour's goes below.
     const crowded = id < STREET && you !== null && you < STREET && Math.abs(x(id) - x(you)) < 70;
     const shift = id < STREET ? 0 : 36;
     const away = crowded ? g.radius * 2 + 28 * g.scale : -(g.radius * 2 + 26 * g.scale);
-    return pill(nameOf(id), x(id) + shift, yOf(g, table.time) + away, soft, `picked-${id}`);
+    return pill(text, x(id) + shift, yOf(g, table.time) + away, soft, key);
   };
+
+  // Yours is placed first, so other names make way for it.
+  const yours = you !== null && besidePerson("you", you);
 
   return (
     <>
@@ -399,9 +478,9 @@ function Tags(props: {
           )}
         </g>
       )}
-      {scene.tables.length === 2 && scene.picked.map(pickedTag)}
+      {scene.named.map(nameTag)}
       {scene.olive && besideOlive()}
-      {you !== null && besidePerson("you", you)}
+      {yours}
     </>
   );
 
@@ -409,4 +488,20 @@ function Tags(props: {
     if (seated) return pill("Olive", x(OLIVE), y(OLIVE) + beyond + 4, "moves");
     return pill("Olive", x(OLIVE) + g.radius + 4.5 + textWidth("Olive", font) / 2 + 13, y(OLIVE), "moves");
   }
+}
+
+/** The key to the fill, in the same shapes as the picture. */
+export function Legend() {
+  return (
+    <ul className="legend">
+      {[0, 0.25, 0.5, 1].map((share) => (
+        <li key={share}>
+          <svg aria-hidden="true" width="22" height="22" viewBox="-11 -11 22 22">
+            <Figure radius={9} stroke={2} square={false} kind="other" stubborn={share} />
+          </svg>
+          {100 * share}%
+        </li>
+      ))}
+    </ul>
+  );
 }

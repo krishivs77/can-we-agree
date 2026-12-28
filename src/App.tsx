@@ -1,21 +1,23 @@
-import { type Dispatch, type FormEvent, type ReactNode, useEffect, useMemo, useReducer, useRef } from "react";
+import { type FormEvent, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
+  CHALLENGE_GUESSES,
   clock,
   friendsTitle,
   GUESSES,
   HOW_IT_WORKS,
   homeLine,
+  KNOWS_NOTE,
   LIMITS,
   minutesApart,
   oliveLine,
   personalLine,
-  personLabel,
   stillMovingLine,
   streetLine,
   WITHIN_FIVE,
   WITHIN_FIVE_STREETS,
 } from "./copy";
 import { evenings, neighbours, simulate } from "./engine/simulate";
+import { eveningsIn, simulateStubborn, stubbornnessFor, stubbornWorld } from "./engine/stubborn";
 import {
   buildTown,
   crowdWorld,
@@ -27,41 +29,67 @@ import {
   visitorSeat,
 } from "./engine/town";
 import type { Frame, Opinion, PersonId, Run } from "./engine/types";
-import { ACTS, type Act, type Action, initialState, linkOf, reducer, type State } from "./flow";
-import { streetInOrder } from "./layout";
+import { ACTS, type Act, initialState, reducer, type State } from "./flow";
 import { chooseFrames, frameTime, skipsEvenings } from "./playback";
 import { Stage } from "./Stage";
 import { type Runs, sceneOf } from "./scene";
 import { usePlayback, useReducedMotion } from "./usePlayback";
+import {
+  Challenge,
+  challengeWords,
+  type PartProps,
+  PersonMenus,
+  Stubborn,
+  stubbornWords,
+  type Words,
+} from "./YourTurn";
 
 const TOWN = buildTown();
 const KNOWS = neighbours(PEOPLE, TOWN.streetLinks).map((friends) => friends.length);
 const HALF_HOURS = Array.from({ length: 11 }, (_, k) => k / 10);
 
-function runOf(act: Act, runs: Runs): Run | null {
+type AnyRun = { readonly frames: readonly Frame[] };
+
+function runOf(act: Act, runs: Runs): AnyRun | null {
   if (act === "opening") return null;
   return act === "closing" ? runs.olive : runs[act];
 }
 
-export function App() {
-  const [state, dispatch] = useReducer(reducer, initialState);
-  const reduced = useReducedMotion();
-  const { act, phase, visitor, step } = state;
-  const { early, late } = state;
-
-  const runs: Runs = useMemo(() => {
-    const time = visitor ?? 0.5;
-    const link = linkOf({ early, late });
-    return {
+/** Each run changes only when something it depends on does. */
+function useRuns({ visitor, friendship, links, stubborn }: State): Runs {
+  const time = visitor ?? 0.5;
+  const fixed = useMemo(
+    () => ({
       crowd: simulate(crowdWorld(TOWN, time)),
       streets: simulate(streetsWorld(TOWN, time)),
-      friendship: link && simulate(joinedWorld(TOWN, time, [link])),
       olive: simulate(oliveWorld(TOWN, time)),
-    };
-  }, [visitor, early, late]);
+    }),
+    [time],
+  );
+  const single = useMemo(
+    () => friendship && simulate(joinedWorld(TOWN, time, [friendship])),
+    [time, friendship],
+  );
+  const challenge = useMemo(
+    () => (links.length > 0 ? simulate(joinedWorld(TOWN, time, links)) : null),
+    [time, links],
+  );
+  const held = useMemo(
+    () => simulateStubborn(stubbornWorld(TOWN, time, links, stubborn / 100)),
+    [time, links, stubborn],
+  );
+  return { ...fixed, friendship: single, challenge, stubborn: held };
+}
+
+export function App() {
+  const [state, dispatch] = useReducer(reducer, initialState);
+  const [notice, setNotice] = useState("");
+  const reduced = useReducedMotion();
+  const { act, phase, step } = state;
+  const runs = useRuns(state);
 
   const run = runOf(act, runs);
-  const shown = useMemo(() => chooseFrames(run ? evenings(run) : 0), [run]);
+  const shown = useMemo(() => chooseFrames(run ? eveningsIn(run) : 0), [run]);
   const evening = shown[act === "closing" ? shown.length - 1 : step] ?? 0;
   const frame = (run?.frames[evening] ?? TOWN.groupStart) as Frame;
   const pace = frameTime(shown);
@@ -74,8 +102,11 @@ export function App() {
     const last = before.current;
     before.current = { act, phase };
     if (last.act === act && last.phase === phase) return;
-    const started = last.phase === "setup" && phase === "running";
-    if (last.act !== act || started) window.scrollTo(0, 0);
+    const started = phase === "running" && last.phase !== "paused";
+    // Setting up again starts at the top, except when the slider itself did it.
+    const again = last.phase === "revealed" && phase === "choose" && document.activeElement === document.body;
+    if (last.act !== act || started || again) window.scrollTo(0, 0);
+    if (last.act !== act || started) setNotice("");
     if (started) pause.current?.focus({ preventScroll: true });
     // The button just pressed may be gone. Never leave the keyboard with nowhere to be.
     else if (last.act !== act || document.activeElement === document.body) {
@@ -93,7 +124,10 @@ export function App() {
   };
   const start = (event?: FormEvent) => {
     event?.preventDefault();
-    dispatch({ type: "START", lastStep: shown.length - 1, skip: reduced });
+    // A try that reaches the limit has no score.
+    const score =
+      act === "challenge" && runs.challenge?.outcome === "agreed" ? evenings(runs.challenge) : null;
+    dispatch({ type: "START", lastStep: shown.length - 1, skip: reduced, score });
   };
 
   const moving = phase === "running" || phase === "paused";
@@ -107,10 +141,10 @@ export function App() {
           <p className="bar">
             <span>Can we agree?</span>
             {act !== "opening" && act !== "closing" && (
-              <span className="part">Part {ACTS.indexOf(act)} of 4</span>
+              <span className="part">Part {ACTS.indexOf(act)} of 6</span>
             )}
           </p>
-          <h1 ref={heading} tabIndex={-1}>
+          <h1 ref={heading} tabIndex={-1} className={words.title.length > 26 ? "long" : undefined}>
             {words.title}
           </h1>
           {words.lead}
@@ -123,7 +157,7 @@ export function App() {
           pace={phase === "running" ? (step === 0 ? 250 : pace) : phase === "revealed" ? 450 : 300}
           wait={phase === "revealed" && !reduced ? 450 : 0}
           onPick={
-            phase === "choose"
+            phase === "choose" || (act === "stubborn" && phase === "revealed")
               ? (id) => dispatch({ type: "PICK", street: id < STREET ? "early" : "late", id })
               : null
           }
@@ -162,6 +196,9 @@ export function App() {
             </>
           ) : (
             <Below
+              knows={KNOWS}
+              notice={notice}
+              notify={setNotice}
               state={state}
               runs={runs}
               start={start}
@@ -184,7 +221,7 @@ export function App() {
             ? "Watching."
             : phase === "paused"
               ? `Paused at evening ${evening}.`
-              : words.result}
+              : words.result || notice}
         </p>
       </main>
 
@@ -201,15 +238,6 @@ export function App() {
       </dialog>
     </>
   );
-}
-
-interface Words {
-  title: string;
-  lead: ReactNode;
-  /** Describes the picture to people who cannot see it. */
-  picture: string;
-  /** Announced once, when a result appears. */
-  result: string;
 }
 
 const limitFor = (run: Run, id: PersonId) => run.limits[id] as Opinion;
@@ -230,10 +258,13 @@ function wordsFor(state: State, runs: Runs, frame: Frame, evening: number): Word
       result: "",
     };
   }
+  if (act === "challenge") return challengeWords(state, runs, frame, evening);
+  if (act === "stubborn") return stubbornWords(state, runs, frame, evening);
   if (act === "closing") {
+    const held = runs.stubborn.outcome === "settled";
     return {
       title: "So, can we agree?",
-      lead: <p>They did, three ways.</p>,
+      lead: <p>They did, three ways.{held && " And once, they didn’t."}</p>,
       picture: "One long table at 5:00.",
       result: "",
     };
@@ -241,7 +272,7 @@ function wordsFor(state: State, runs: Runs, frame: Frame, evening: number): Word
 
   const visitor = state.visitor as Opinion;
   const run = runs[act];
-  const link = linkOf(state);
+  const link = state.friendship;
   const seat = act === "crowd" || act === "olive" ? 0 : visitorSeat(visitor);
   const earlyTime = clock(limitFor(runs.streets, 0));
   const lateTime = clock(limitFor(runs.streets, STREET));
@@ -350,24 +381,42 @@ function wordsFor(state: State, runs: Runs, frame: Frame, evening: number): Word
   }
 }
 
-interface BelowProps {
-  state: State;
-  runs: Runs;
+interface BelowProps extends PartProps {
   reduced: boolean;
-  start: (event?: FormEvent) => void;
-  dispatch: Dispatch<Action>;
   openHow: () => void;
 }
 
 /** The words and controls under the picture whenever nobody is moving. */
-function Below({ state, runs, reduced, start, dispatch, openHow }: BelowProps) {
+function Below(props: BelowProps) {
+  const { state, runs, reduced, start, dispatch, openHow } = props;
   const { act, phase, guess } = state;
   if (act === "opening") return null;
   const visitor = state.visitor as Opinion;
 
-  if (act === "closing") return <Closing runs={runs} dispatch={dispatch} openHow={openHow} />;
+  if (act === "closing") return <Closing state={state} runs={runs} dispatch={dispatch} openHow={openHow} />;
 
-  if (phase === "revealed") {
+  const bothShown = phase === "revealed" && reduced && (
+    <p className="small">Showing the start and the end.</p>
+  );
+
+  if (act === "stubborn") {
+    return (
+      <>
+        {bothShown}
+        <Stubborn {...props} stubbornness={stubbornnessFor(state.stubborn / 100)} />
+      </>
+    );
+  }
+  if (act === "challenge" && phase !== "setup") {
+    return (
+      <>
+        {bothShown}
+        <Challenge {...props} town={TOWN} />
+      </>
+    );
+  }
+
+  if (phase === "revealed" && act !== "challenge") {
     const run = runs[act];
     if (!run) return null;
     const own = limitFor(run, act === "crowd" || act === "olive" ? 0 : visitorSeat(visitor));
@@ -375,13 +424,13 @@ function Below({ state, runs, reduced, start, dispatch, openHow }: BelowProps) {
       crowd: "Next: two streets",
       streets: "Connect two people",
       friendship: "Next: Olive, who won’t budge",
-      olive: "Finish",
+      olive: "Next: your turn",
     }[act];
     const settled = run.outcome !== "stillMoving";
     const personal = act === "streets" ? streetLine : act === "olive" ? oliveLine : personalLine;
     return (
       <>
-        {reduced && <p className="small">Showing the start and the end.</p>}
+        {bothShown}
         {settled && act === "streets" && <p>Nobody talks across the road.</p>}
         {settled && act !== "streets" && guess !== null && <p>{GUESSES[act].replies[guess]}</p>}
         {settled && <p className="strong">{personal(visitor, own)}</p>}
@@ -405,7 +454,6 @@ function Below({ state, runs, reduced, start, dispatch, openHow }: BelowProps) {
   }
 
   if (phase === "choose") {
-    const you = visitorSeat(visitor);
     return (
       <form
         onSubmit={(event) => {
@@ -413,26 +461,8 @@ function Below({ state, runs, reduced, start, dispatch, openHow }: BelowProps) {
           dispatch({ type: "MAKE_FRIENDS" });
         }}
       >
-        {(["early", "late"] as const).map((street) => (
-          <label key={street} className="menu">
-            <span>{street === "early" ? "Early Street" : "Late Street"}</span>
-            <select
-              required
-              value={state[street] ?? ""}
-              onChange={({ target }) =>
-                dispatch({ type: "PICK", street, id: target.value === "" ? null : Number(target.value) })
-              }
-            >
-              <option value="">Choose a person</option>
-              {streetInOrder(street === "early" ? 0 : STREET).map((id) => (
-                <option key={id} value={id}>
-                  {personLabel(id, you)}, knows {KNOWS[id]}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-        <p className="small">“Knows 5” means 5 neighbours to talk to.</p>
+        <PersonMenus state={state} dispatch={dispatch} knows={KNOWS} required />
+        <p className="small">{KNOWS_NOTE}</p>
         <button type="submit" className="main">
           Make them friends
         </button>
@@ -440,7 +470,7 @@ function Below({ state, runs, reduced, start, dispatch, openHow }: BelowProps) {
     );
   }
 
-  const { question, options } = GUESSES[act];
+  const { question, options } = act === "challenge" ? CHALLENGE_GUESSES : GUESSES[act];
   return (
     <form onSubmit={start}>
       <fieldset>
@@ -466,16 +496,21 @@ function Below({ state, runs, reduced, start, dispatch, openHow }: BelowProps) {
           Change my time
         </button>
       )}
-      {act === "friendship" && (
+      {(act === "friendship" || act === "challenge") && (
         <button type="button" onClick={() => dispatch({ type: "CHANGE_FRIENDS" })}>
-          Choose other people
+          {act === "friendship" ? "Choose other people" : "Change friendships"}
         </button>
       )}
     </form>
   );
 }
 
-function Closing({ runs, dispatch, openHow }: Pick<BelowProps, "runs" | "dispatch" | "openHow">) {
+function Closing({
+  state,
+  runs,
+  dispatch,
+  openHow,
+}: Pick<BelowProps, "state" | "runs" | "dispatch" | "openHow">) {
   const ways: [string, Run | null][] = [
     ["Everyone talked.", runs.crowd],
     ["A friendship crossed the road.", runs.friendship],
@@ -495,8 +530,21 @@ function Closing({ runs, dispatch, openHow }: Pick<BelowProps, "runs" | "dispatc
               </div>
             ),
         )}
+        {runs.stubborn.outcome === "settled" && (
+          <div>
+            <dt>People held on to their first choice.</dt>
+            <dd>
+              {eveningsIn(runs.stubborn)} evenings, with the most stubborn at {state.stubborn}%. Dinner still
+              ranged from {clock(Math.min(...runs.stubborn.limits))} to{" "}
+              {clock(Math.max(...runs.stubborn.limits))}.
+            </dd>
+          </div>
+        )}
       </dl>
-      <p>Each time, everyone sat down together. The table alone doesn’t tell you which way it happened.</p>
+      <p>
+        Each time they agreed, everyone sat down together. The table alone doesn’t tell you which way it
+        happened.
+      </p>
       <p className="small">{LIMITS}</p>
       <button type="button" className="main" onClick={openHow}>
         How this works
